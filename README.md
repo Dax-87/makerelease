@@ -76,7 +76,7 @@ Sono supportati diversi tipi di release:
 4. Clona il repository
 
     ```bash
-    git clone https://github.com/c137ricksanchez/makerelease.git
+    git clone https://github.com/Dax-87/makerelease.git
     ```
 
 5. Entra nella directory
@@ -122,7 +122,7 @@ Sono supportati diversi tipi di release:
 5. Clona il repository
 
     ```bash
-    git clone https://github.com/c137ricksanchez/makerelease.git
+    git clone https://github.com/Dax-87/makerelease.git
     ```
 
 6. Entra nella directory
@@ -145,7 +145,7 @@ Sono supportati diversi tipi di release:
 2. Clona il repository
 
     ```bash
-    git clone https://github.com/c137ricksanchez/makerelease.git
+    git clone https://github.com/Dax-87/makerelease.git
     ```
 
 3. Entra nella directory

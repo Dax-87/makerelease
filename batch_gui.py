@@ -120,7 +120,7 @@ class BatchApp(ctk.CTk):
         )
         self.check_updates.bind(
             "<Button-1>",
-            lambda e: callback("https://github.com/c137ricksanchez/automatic-releaser"),
+            lambda e: callback("https://github.com/Dax-87/makerelease"),
         )
         self.check_updates.grid(row=15, column=0, sticky="w", padx=10, pady=0)
 

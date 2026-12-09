@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/c137ricksanchez/makerelease"
+Repository = "https://github.com/Dax-87/makerelease"
 
 [project.optional-dependencies]
 dev = [
