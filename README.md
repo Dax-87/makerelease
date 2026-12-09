@@ -273,6 +273,40 @@ python makerelease.py [PATH] -t [TYPE]
 | `--rename` | `-r`  | `False` | Rinomina in automatico il file seguendo il formato consigliato                                                           |
 | `--help`   | `-h`  |         | Mostra il messaggio di aiuto con le informazioni su come usare il comando                                                |
 
+### Batch (più file o cartelle)
+
+Per processare più release in sequenza puoi usare `batch_makerelease.py`:
+
+```bash
+# tutti i file video presenti nella directory
+python batch_makerelease.py -d "/percorso/della/cartella"
+
+# tutte le cartelle release presenti nella directory (film/serie)
+python batch_makerelease.py -d "/percorso/della/cartella" --folders-only
+
+# una lista esplicita di file o cartelle
+python batch_makerelease.py -f "Film 1.mkv" "Film 2.mkv" -c NOME
+```
+
+| Long            | Short | Default | Descrizione                                                                                          |
+| --------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `--directory`   | `-d`  |         | Directory contenente i file (o le cartelle con `--folders-only`) da processare                       |
+| `--files`       | `-f`  |         | Lista esplicita di file/cartelle da processare                                                       |
+| `--folders-only`|       | `False` | Con `-d`, processa solo le cartelle che contengono almeno un video                                   |
+| `--type`        | `-t`  | auto    | Tipo di release; se omesso usa `movie` per i file e `movie_folder` per le cartelle                   |
+| `--id`          | `-i`  |         | ID TheMovieDB applicato a **tutti** gli elementi (da usare solo se hanno lo stesso titolo)            |
+| `--crew`        | `-c`  |         | Nome della crew                                                                                      |
+| `--rename`      | `-r`  | `False` | Rinomina in automatico i file                                                                        |
+| `--yes`         | `-y`  | `False` | Non chiede conferma prima di iniziare                                                                |
+
+Un errore su un elemento non interrompe il batch: viene registrato nel riepilogo finale e si passa al successivo.
+
+Per una versione grafica:
+
+```bash
+python batch_gui.py
+```
+
 ## 🧑‍💻 Autori
 
 - [Rick Sanchez](https://github.com/c137ricksanchez)
