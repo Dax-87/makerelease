@@ -180,6 +180,8 @@ Sono supportati diversi tipi di release:
 
 Crea una copia della cartella `config_example` chiamandola `config` e modifica i file all'interno per configurare lo script.
 
+La cartella `config` viene cercata in questo ordine: variabile d'ambiente `MAKERELEASE_CONFIG`, `./config`, la cartella del repository, `~/.config/makerelease`.
+
 ### `keys.json`
 
 - `imgbb`: Se desideri caricare le immagini su ImgBB, ottieni la [chiave API](https://api.imgbb.com/) e inseriscila qui. **Lascia vuoto per utilizzare Imgur!**
@@ -247,12 +249,16 @@ Inserisci la _trackers list_ da usare durante la creazione del torrent.
 
 ## 🚀 Utilizzo
 
+Se il pacchetto è installato con `pip install -e .`, sono disponibili anche i comandi `makerelease`, `makerelease-gui`, `makerelease-batch` e `makerelease-batch-gui`.
+
 ### GUI
 
 Apri il terminale ed esegui:
 
 ```bash
 python gui.py
+# oppure, se il pacchetto è installato
+makerelease-gui
 ```
 
 <img src=".github/assets/gui.png" alt="Screenshot" width="300px">
@@ -263,15 +269,20 @@ Apri il terminale ed esegui il comando utilizzando i flag riportati sotto per sc
 
 ```bash
 python makerelease.py [PATH] -t [TYPE]
+# oppure, se il pacchetto è installato
+makerelease [PATH] -t [TYPE]
 ```
 
-| Long       | Short | Default | Descrizione                                                                                                              |
-| ---------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `--type`   | `-t`  | `movie` | Tipo di release, a scelta tra: `movie`, `movie_folder`, `tv_single`, `tv_multi`                                          |
-| `--id`     | `-i`  |         | ID del titolo su TheMovieDB (facoltativo - se non passato, verrà fatta una ricerca e chiesto quale risultato utilizzare) |
-| `--crew`   | `-c`  |         | Nome della crew da inserire alla fine del nome del file (facoltativo)                                                    |
-| `--rename` | `-r`  | `False` | Rinomina in automatico il file seguendo il formato consigliato                                                           |
-| `--help`   | `-h`  |         | Mostra il messaggio di aiuto con le informazioni su come usare il comando                                                |
+| Long        | Short | Default | Descrizione                                                                                                              |
+| ----------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `--type`    | `-t`  | `movie` | Tipo di release, a scelta tra: `movie`, `movie_folder`, `tv_single`, `tv_multi`                                          |
+| `--id`      | `-i`  |         | ID del titolo su TheMovieDB (facoltativo - se non passato, verrà fatta una ricerca e chiesto quale risultato utilizzare) |
+| `--crew`    | `-c`  |         | Nome della crew da inserire alla fine del nome del file (facoltativo)                                                    |
+| `--rename`  | `-r`  | `False` | Rinomina in automatico il file seguendo il formato consigliato                                                           |
+| `--auto`    |       | `False` | Usa il primo risultato TMDB senza chiedere conferma                                                                      |
+| `--force`   |       | `False` | Rigenera la cartella `_files` anche se esiste già                                                                        |
+| `--dry-run` |       | `False` | Mostra il nome proposto senza scrivere nessun file                                                                       |
+| `--help`    | `-h`  |         | Mostra il messaggio di aiuto con le informazioni su come usare il comando                                                |
 
 ### Batch (più file o cartelle)
 
@@ -286,6 +297,12 @@ python batch_makerelease.py -d "/percorso/della/cartella" --folders-only
 
 # una lista esplicita di file o cartelle
 python batch_makerelease.py -f "Film 1.mkv" "Film 2.mkv" -c NOME
+
+# batch non presidiato: primo risultato TMDB, senza conferme, con log
+python batch_makerelease.py -d "/percorso/della/cartella" --auto --yes --log batch.log
+
+# cerca i video anche nelle sottocartelle (esclude Sample/Extras e cartelle _files)
+python batch_makerelease.py -d "/percorso/della/cartella" --recursive
 ```
 
 | Long            | Short | Default | Descrizione                                                                                          |
@@ -293,19 +310,28 @@ python batch_makerelease.py -f "Film 1.mkv" "Film 2.mkv" -c NOME
 | `--directory`   | `-d`  |         | Directory contenente i file (o le cartelle con `--folders-only`) da processare                       |
 | `--files`       | `-f`  |         | Lista esplicita di file/cartelle da processare                                                       |
 | `--folders-only`|       | `False` | Con `-d`, processa solo le cartelle che contengono almeno un video                                   |
+| `--recursive`   |       | `False` | Con `-d`, cerca i video anche nelle sottocartelle                                                     |
 | `--type`        | `-t`  | auto    | Tipo di release; se omesso usa `movie` per i file e `movie_folder` per le cartelle                   |
-| `--id`          | `-i`  |         | ID TheMovieDB applicato a **tutti** gli elementi (da usare solo se hanno lo stesso titolo)            |
+| `--id`          | `-i`  |         | ID TheMovieDB, consentito solo con un singolo elemento                                               |
 | `--crew`        | `-c`  |         | Nome della crew                                                                                      |
 | `--rename`      | `-r`  | `False` | Rinomina in automatico i file                                                                        |
+| `--auto`        |       | `False` | Usa il primo risultato TMDB senza chiedere conferma (batch non presidiato)                           |
+| `--force`       |       | `False` | Rigenera la cartella `_files` anche se esiste già                                                     |
+| `--dry-run`     |       | `False` | Mostra i nomi proposti senza scrivere file                                                           |
+| `--log`         |       |         | Salva l'output del batch in un file di log                                                           |
 | `--yes`         | `-y`  | `False` | Non chiede conferma prima di iniziare                                                                |
 
-Un errore su un elemento non interrompe il batch: viene registrato nel riepilogo finale e si passa al successivo.
+Un errore su un elemento non interrompe il batch: viene registrato nel riepilogo finale e si passa al successivo. Se un elemento è già stato lavorato, la cartella `_files` viene riusata (screenshot e link delle immagini già caricati non vengono rifatti); usa `--force` per rigenerarla da zero.
 
 Per una versione grafica:
 
 ```bash
 python batch_gui.py
+# oppure, se il pacchetto è installato
+makerelease-batch-gui
 ```
+
+La GUI batch permette di scegliere modalità (file/cartelle) e tipo di release. Con "Automatico" attivo il batch gira in background mostrando log e avanzamento nella finestra; senza, viene aperto il Terminale per rispondere ai prompt di TMDB.
 
 ## 🧑‍💻 Autori
 

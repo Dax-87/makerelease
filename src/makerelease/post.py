@@ -81,7 +81,8 @@ def generate_text(
 
         post_filename = "post.txt"
         if t != "template.jinja":
-            post_filename = f"post_{t.replace('template_','')}"
+            base = Path(t).stem.replace("template_", "", 1)
+            post_filename = f"post_{base}.txt"
         with open(os.path.join(outputdir, post_filename), "wb") as t:
             t.write(str.encode(template))
 
@@ -99,7 +100,7 @@ def generate_report(path: str, outputdir: str) -> str:
 def generate_avinaptic_report(path: str, outputdir: str) -> str:
     report_file = os.path.join(outputdir, "report_avinaptic.txt")
 
-    subprocess.call(
+    result = subprocess.call(
         [
             "avinaptic2-cli.exe",
             "--drf",
@@ -109,7 +110,11 @@ def generate_avinaptic_report(path: str, outputdir: str) -> str:
         ]
     )
 
-    with open(report_file, "r") as file:
+    if result != 0 or not os.path.exists(report_file):
+        print("Errore: generazione del report AVInaptic fallita.")
+        return ""
+
+    with open(report_file, encoding="utf-8") as file:
         return file.read()
 
 

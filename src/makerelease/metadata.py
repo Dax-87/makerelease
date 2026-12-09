@@ -1,10 +1,15 @@
 import json
-import os
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Tuple
 
-from . import constants
 from .api import themoviedb as tmdb
+
+COUNTRIES_FILE = Path(__file__).with_name("countries_ISO_3166-1_alpha2.json")
+
+
+class MetadataError(Exception):
+    """Errore non recuperabile nella fase di metadati."""
 
 
 def get_keys(type: str) -> Tuple[str, str]:
@@ -19,7 +24,7 @@ def get_keys(type: str) -> Tuple[str, str]:
     return title_key, release_date_key
 
 
-def search(title: str, year: str, type: str) -> str:
+def search(title: str, year: str, type: str, auto_mode: bool = False) -> str:
     results = tmdb.search_movie(title, year, type)
 
     title_key, release_date_key = get_keys(type)
@@ -32,21 +37,31 @@ def search(title: str, year: str, type: str) -> str:
     if results["total_results"] == 0:
         print("\nNessun risultato.")
 
+        if auto_mode:
+            raise MetadataError(f"Nessun risultato TMDB per '{title}' ({year})")
+
         id = input("Inserisci manualmente un ID di TMDB (lascia vuoto per terminare lo script): ")
         return id if is_tmdb_id(id) else exit(0)
+
+    first = results["results"][0]
+
+    if auto_mode:
+        release_date = first.get(release_date_key) or "n.d."
+        print("Modalità automatica - Selezionato:", first[title_key], f"({str(release_date)[:4]})")
+        return first["id"]
 
     if results["total_results"] == 1:
         print(
             "Risultato:",
-            results["results"][0][title_key],
-            f"({results['results'][0][release_date_key][:4]})",
+            first[title_key],
+            f"({str(first.get(release_date_key) or 'n.d.')[:4]})",
         )
 
         choice = input("\nSe il risultato è sbagliato, inserisci un ID di TMDB [lascia vuoto per confermare]: ")
         if is_tmdb_id(choice):
             return choice
 
-        return results["results"][0]["id"]
+        return first["id"]
 
     print("\nHo trovato", results["total_results"], "risultati:\n")
 
@@ -73,77 +88,81 @@ def get(id: str, type: str) -> Dict:
 
     try:
         data = tmdb.get_movie(id, type)
-    except Exception:
-        print("Non esiste nessun film con questo ID.")
-        exit(-1)
+    except Exception as error:
+        raise MetadataError(f"Impossibile recuperare il titolo TMDB {id}: {error}") from error
 
-    with open(os.path.join(constants.root, "src/makerelease/countries_ISO_3166-1_alpha2.json")) as file:
+    with open(COUNTRIES_FILE, encoding="utf-8") as file:
         country_codes = json.load(file)
 
-        countries: List[str] = []
-        for country in data["production_countries"]:
-            countries.append(country_codes[country["iso_3166_1"]])
+    countries: List[str] = []
+    for country in data.get("production_countries") or []:
+        iso_code = country.get("iso_3166_1", "")
+        countries.append(country_codes.get(iso_code, iso_code))
 
-    genres: List[str] = []
-    for genre in data["genres"]:
-        genres.append(genre["name"])
+    genres: List[str] = [genre["name"] for genre in data.get("genres") or []]
 
-    cast: List[Dict[str, str]] = []
-    for actor in data["credits"]["cast"][:10]:
-        cast.append(actor)  # each actor is a dict with keys 'name' and 'character'
+    cast: List[Dict[str, str]] = list((data.get("credits") or {}).get("cast") or [])[:10]
 
-    director: List[str] = []
-    for crew in data["credits"]["crew"]:
-        if crew["job"] == "Director":
-            director.append(crew["name"])
+    director: List[str] = [
+        crew["name"] for crew in ((data.get("credits") or {}).get("crew") or []) if crew.get("job") == "Director"
+    ]
 
     trailer = ""
-    for video in data["videos"]["results"]:
-        if video["type"] == "Trailer" and video["site"] == "YouTube":
+    for video in (data.get("videos") or {}).get("results") or []:
+        if video.get("type") == "Trailer" and video.get("site") == "YouTube":
             trailer = "https://www.youtube.com/watch?v=" + video["key"]
             break
 
-    poster = ""
-    if data["poster_path"]:
-        poster = "https://image.tmdb.org/t/p/w500" + data["poster_path"]
-    else:
-        poster = "https://i.imgur.com/iDhevbK.jpg"
+    poster = "https://image.tmdb.org/t/p/w500" + data["poster_path"] if data.get("poster_path") else ""
 
     return {
         "tmdb_url": f"https://www.themoviedb.org/{type}/" + str(data["id"]),
-        "title": data[title_key],
-        "year": str(datetime.strptime(data[release_date_key], "%Y-%m-%d").year),
+        "title": data.get(title_key) or "",
+        "year": _extract_year(data.get(release_date_key)),
         "poster_url": poster,
-        "original_title": data["original_" + title_key],
+        "original_title": data.get("original_" + title_key) or "",
         "director": ", ".join(director),
         "country": ", ".join(countries),
         "genre": ", ".join(genres),
         "cast": cast,
-        "plot": data["overview"],
+        "plot": data.get("overview") or "",
         "trailer": trailer,
     }
+
+
+def _extract_year(release_date) -> str:
+    if not release_date:
+        return ""
+    try:
+        return str(datetime.strptime(str(release_date)[:10], "%Y-%m-%d").year)
+    except ValueError:
+        return str(release_date)[:4] if str(release_date)[:4].isdigit() else ""
 
 
 def check_input(choice: str, max: int, default: int = 1) -> int:
     values = range(1, max)
 
-    if choice == "":
-        choice = "1"
+    if not choice or not choice.strip():
+        return default
 
-    response = int(choice)
-
-    if response in values:
-        return response
-    else:
+    try:
+        response = int(choice.strip())
+    except ValueError:
         print(f"Scelta non valida. Seleziono {default}")
         return default
 
+    if response in values:
+        return response
+
+    print(f"Scelta non valida. Seleziono {default}")
+    return default
+
 
 def is_tmdb_id(string: str, silent: bool = False) -> bool:
-    if string.isdigit():
+    if string and string.isdigit():
         return True
-    else:
-        if not silent and string:
-            print("ERRORE: Non è un ID di TMDB valido.")
 
-        return False
+    if not silent and string:
+        print("ERRORE: Non è un ID di TMDB valido.")
+
+    return False

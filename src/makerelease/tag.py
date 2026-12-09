@@ -1,10 +1,90 @@
+import re
+
 from pymediainfo import MediaInfo
+
+# Codici ISO 639-1/639-2 e nomi inglesi -> codice a 3 lettere usato nelle release
+LANGUAGE_MAP = {
+    "it": "ITA", "ita": "ITA", "italian": "ITA",
+    "en": "ENG", "eng": "ENG", "english": "ENG",
+    "fr": "FRA", "fre": "FRA", "fra": "FRA", "french": "FRA",
+    "es": "SPA", "spa": "SPA", "spanish": "SPA",
+    "de": "GER", "deu": "GER", "ger": "GER", "german": "GER",
+    "pt": "POR", "por": "POR", "portuguese": "POR",
+    "ru": "RUS", "rus": "RUS", "russian": "RUS",
+    "zh": "CHI", "zho": "CHI", "chi": "CHI", "chinese": "CHI",
+    "ja": "JPN", "jpn": "JPN", "japanese": "JPN",
+    "ko": "KOR", "kor": "KOR", "korean": "KOR",
+    "ar": "ARA", "ara": "ARA", "arabic": "ARA",
+    "nl": "DUT", "nld": "DUT", "dut": "DUT", "dutch": "DUT",
+    "sv": "SWE", "swe": "SWE", "swedish": "SWE",
+    "no": "NOR", "nor": "NOR", "norwegian": "NOR",
+    "da": "DAN", "dan": "DAN", "danish": "DAN",
+    "fi": "FIN", "fin": "FIN", "finnish": "FIN",
+    "pl": "POL", "pol": "POL", "polish": "POL",
+    "cs": "CZE", "ces": "CZE", "cze": "CZE", "czech": "CZE",
+    "hu": "HUN", "hun": "HUN", "hungarian": "HUN",
+    "tr": "TUR", "tur": "TUR", "turkish": "TUR",
+    "el": "GRE", "ell": "GRE", "gre": "GRE", "greek": "GRE",
+    "he": "HEB", "heb": "HEB", "hebrew": "HEB",
+    "th": "THA", "tha": "THA", "thai": "THA",
+    "hi": "HIN", "hin": "HIN", "hindi": "HIN",
+    "ro": "RUM", "ron": "RUM", "rum": "RUM", "romanian": "RUM",
+    "uk": "UKR", "ukr": "UKR", "ukrainian": "UKR",
+    "bg": "BUL", "bul": "BUL", "bulgarian": "BUL",
+    "hr": "HRV", "hrv": "HRV", "croatian": "HRV",
+    "sr": "SRP", "srp": "SRP", "serbian": "SRP",
+    "sl": "SLV", "slv": "SLV", "slovenian": "SLV",
+    "sk": "SLO", "slk": "SLO", "slo": "SLO", "slovak": "SLO",
+    "et": "EST", "est": "EST", "estonian": "EST",
+    "lv": "LAV", "lav": "LAV", "latvian": "LAV",
+    "lt": "LIT", "lit": "LIT", "lithuanian": "LIT",
+    "ca": "CAT", "cat": "CAT", "catalan": "CAT",
+    "eu": "BAQ", "eus": "BAQ", "baq": "BAQ", "basque": "BAQ",
+    "gl": "GAL", "glg": "GAL", "galician": "GAL",
+    "fa": "PER", "fas": "PER", "per": "PER", "persian": "PER",
+    "id": "IND", "ind": "IND", "indonesian": "IND",
+    "vi": "VIE", "vie": "VIE", "vietnamese": "VIE",
+    "ms": "MAY", "msa": "MAY", "may": "MAY", "malay": "MAY",
+    "tl": "TGL", "tgl": "TGL", "tagalog": "TGL",
+}
+
+
+def get_language(track, default=None):
+    """Normalizza la lingua di una traccia in un codice a 3 lettere."""
+    candidates = []
+    for value in (getattr(track, "language", None), *(getattr(track, "other_language", None) or [])):
+        if value:
+            candidates.append(str(value))
+
+    for value in candidates:
+        code = value.strip().lower().replace("_", "-")
+        # Sottotitoli non udenti: "nu-eng", "nu eng", "nueng"
+        if code.startswith("nu-") or code.startswith("nu "):
+            code = code[3:].strip("- ")
+        elif code.startswith("nu") and len(code) > 2:
+            code = code[2:]
+
+        if code in LANGUAGE_MAP:
+            return LANGUAGE_MAP[code]
+
+        if len(code) == 3 and code.isalpha():
+            return code.upper()
+
+        if len(code) == 2 and code.isalpha():
+            return code.upper()
+
+    return default
+
+
+def is_non_hearing(track) -> bool:
+    title = (getattr(track, "title", None) or "").upper()
+    return bool(re.search(r"\b(SDH|CC)\b", title))
 
 
 def parse(filename: str, title: str, year: str, crew: str) -> str:
     data = MediaInfo.parse(filename)
     if not isinstance(data, MediaInfo):
-        exit(-1)
+        raise ValueError(f"Impossibile leggere i metadati di {filename}")
 
     tags = {
         "v": "",  # video
@@ -23,109 +103,40 @@ def parse(filename: str, title: str, year: str, crew: str) -> str:
                 if abs(res - fake_height) < 10:
                     fake_height = res
 
-            if t.format == "MPEG Video":
-                t.format = "MPEG2"
-            elif t.format == "MPEG-4 Visual":
-                t.format = "XviD"
-            elif t.format == "AVC":
-                t.format = "H264"
-            elif t.format == "HEVC":
-                t.format = "H265"
-            elif t.format == "VP08":
-                t.format = "VP8"
-            elif t.format == "VP09":
-                t.format = "VP9"
+            formats = {
+                "MPEG Video": "MPEG2",
+                "MPEG-4 Visual": "XviD",
+                "AVC": "H264",
+                "HEVC": "H265",
+                "VP08": "VP8",
+                "VP09": "VP9",
+            }
+            video_format = formats.get(t.format, t.format)
 
             if fake_height <= 576:
-                tags["v"] += f"SD {t.format}"
+                tags["v"] += f"SD {video_format}"
             else:
                 scan_type = "i" if t.scan_type == "Interlaced" else "p"
-                tags["v"] += f"{fake_height}{scan_type} {t.format}"
+                tags["v"] += f"{fake_height}{scan_type} {video_format}"
         elif t.track_type == "Audio":
-            lang = (
-                t.other_language[3].upper()
-                if t.other_language and len(t.other_language) >= 4
-                else (t.language if t.language else "UND")
-            )
+            lang = get_language(t, "UND")
 
-            channels = get_channels(t.channel_layout) if t.channel_layout else f"{t.channel_s}.0"
+            channels = get_channels(t.channel_layout) if t.channel_layout else f"{t.channel_s or 2}.0"
 
+            audio_format = t.format.replace("-", "")
             if t.format == "MPEG Audio" and t.format_profile == "Layer 3":
-                t.format = "MP3"
+                audio_format = "MP3"
 
-            tags["a"].append((f"{lang.upper()}", f"{t.format.replace('-', '')} {channels}"))
+            tags["a"].append((lang, f"{audio_format} {channels}"))
         elif t.track_type == "Text":
-            # Enhanced subtitle handling, including NU (non-hearing) subtitles
-            subtitle_lang = None
-            
-            # Try t.other_language first
-            if t.other_language and len(t.other_language) > 3:
-                subtitle_lang = t.other_language[3].upper()
-            elif t.other_language:
-                # Look for 3-character language codes in other_language
-                filtered_strings = filter(lambda x: len(x) == 3, t.other_language)
-                tag_s = next(filtered_strings, None)
-                if tag_s:
-                    subtitle_lang = tag_s.upper()
-            
-            # If other_language doesn't work, use t.language directly
-            if not subtitle_lang and t.language:
-                # Handle codes like "nu-eng", "nu-ita", "nu-fra", etc.
-                lang_code = t.language.upper()
-                if lang_code.startswith('NU'):
-                    # Extract the part after NU- (e.g., "NU-ENG" -> "ENG")
-                    if '-' in lang_code:
-                        subtitle_lang = lang_code.split('-')[1]
-                    else:
-                        # Case "NUENG", "NUITA", "NUFRA" without hyphen
-                        if len(lang_code) > 2:
-                            subtitle_lang = lang_code[2:]
-                else:
-                    # Normal language code (ITA, ENG, FRA, etc.)
-                    subtitle_lang = lang_code
-            
-            # If still no language found, use t.language directly  
-            if not subtitle_lang and t.language:
-                # ISO 639-2/T language code mapping (most common languages)
-                language_map = {
-                    "italian": "ITA", "english": "ENG", "french": "FRA", "spanish": "SPA",
-                    "german": "GER", "portuguese": "POR", "russian": "RUS", "chinese": "CHI",
-                    "japanese": "JPN", "korean": "KOR", "arabic": "ARA", "dutch": "DUT",
-                    "swedish": "SWE", "norwegian": "NOR", "danish": "DAN", "finnish": "FIN",
-                    "polish": "POL", "czech": "CZE", "hungarian": "HUN", "turkish": "TUR",
-                    "greek": "GRE", "hebrew": "HEB", "thai": "THA", "hindi": "HIN"
-                }
-                
-                lang_lower = t.language.lower()
-                if lang_lower in language_map:
-                    subtitle_lang = language_map[lang_lower]
-                elif len(t.language) <= 3:
-                    # Already a short code
-                    subtitle_lang = t.language.upper()
-                # If language not in map and not a short code, skip it
-            
-            # Check if this is a non-hearing subtitle (SDH, CC, etc.)
-            # Note: "Forced" subtitles are NOT for non-hearing, they're for foreign language dialogue
-            is_non_hearing = False
-            if hasattr(t, 'title') and t.title:
-                title_upper = t.title.upper()
-                if any(keyword in title_upper for keyword in ['SDH', 'CC']):
-                    is_non_hearing = True
-            
-            # Add language code with NU prefix if it's a non-hearing subtitle
+            subtitle_lang = get_language(t)
             if subtitle_lang:
-                if is_non_hearing:
-                    tags["s"].append(f"NU{subtitle_lang}")
-                else:
-                    tags["s"].append(subtitle_lang)
+                tags["s"].append(f"NU{subtitle_lang}" if is_non_hearing(t) else subtitle_lang)
 
     # Replace "ITA AC3 5.1 ENG AC3 5.1" with "ITA ENG AC3 5.1"
     channel_lang_map = {}
     for lang, channel in tags["a"]:
-        if channel in channel_lang_map:
-            channel_lang_map[channel].append(lang)
-        else:
-            channel_lang_map[channel] = [lang]
+        channel_lang_map.setdefault(channel, []).append(lang)
 
     # Forming the final list of strings
     tags["a"] = [" ".join([*langs, channel]) for channel, langs in channel_lang_map.items()]
@@ -143,12 +154,9 @@ def parse(filename: str, title: str, year: str, crew: str) -> str:
         tag += f" [{crew}]"
 
     final_name = f"{title} ({year}) {tag}"
-    
-    # Remove quotes around language codes (ITA, ENG, etc.)
-    import re
-    final_name = re.sub(r"'([A-Z]{2,3})'", r'\1', final_name)
-    
-    return final_name
+
+    # Rimuove eventuali virgolette attorno ai codici lingua
+    return re.sub(r"'([A-Z]{2,3})'", r"\1", final_name)
 
 
 # https://discord.com/channels/507666522756349963/519567517069344768/971753081115136021

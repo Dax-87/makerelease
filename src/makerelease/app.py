@@ -15,42 +15,53 @@ class ReleaseType(Enum):
     TV_MULTI = "tv_multi"
 
 
+FOLDER_TYPES = (ReleaseType.MOVIE_FOLDER, ReleaseType.TV_SINGLE, ReleaseType.TV_MULTI)
+
+
 def parse_release_type(type_str: str) -> ReleaseType:
     try:
         return ReleaseType(type_str)
     except ValueError:
         raise ValueError(
-            f"Invalid release type: {type_str}. Must be one of:\
-                {', '.join([t.value for t in ReleaseType])}"
+            f"Invalid release type: {type_str}. Must be one of: "
+            f"{', '.join([t.value for t in ReleaseType])}"
         )
 
 
 class MakeRelease:
-    def __init__(self, crew: str, rename: bool, type: str, path: str, id: str):
+    def __init__(
+        self,
+        crew: str,
+        rename: bool,
+        type: str,
+        path: str,
+        id: str,
+        auto_mode: bool = False,
+        force: bool = False,
+        dry_run: bool = False,
+    ):
         self.crew = crew
         self.rename = rename
         self.type = parse_release_type(type)
         self.id = id
+        self.auto_mode = auto_mode
+        self.force = force
+        self.dry_run = dry_run
 
-        if (
-            self.type == ReleaseType.MOVIE_FOLDER
-            or self.type == ReleaseType.TV_SINGLE
-            or self.type == ReleaseType.TV_MULTI
-        ):
-            self.folder_release = True
-        else:
-            self.folder_release = False
+        self.folder_release = self.type in FOLDER_TYPES
 
-        if self.type == ReleaseType.MOVIE_FILE or self.type == ReleaseType.MOVIE_FOLDER:
+        if self.type in (ReleaseType.MOVIE_FILE, ReleaseType.MOVIE_FOLDER):
             self.type_id = "movie"
         else:
             self.type_id = "tv"
 
-        # Check if the path exists and is a file or directory
+        # Check if the path exists and is coherent with the release type
         if not os.path.exists(path):
             raise ValueError(f"Invalid path: {path}. Path does not exist.")
-        if not os.path.isfile(path) and not os.path.isdir(path):
-            raise ValueError(f"Invalid path: {path}. Path is not a file or directory.")
+        if self.type == ReleaseType.MOVIE_FILE and not os.path.isfile(path):
+            raise ValueError(f"Il tipo '{self.type.value}' richiede un file, non una cartella: {path}")
+        if self.folder_release and not os.path.isdir(path):
+            raise ValueError(f"Il tipo '{self.type.value}' richiede una cartella, non un file: {path}")
 
         self.path = path
 
@@ -59,27 +70,59 @@ class MakeRelease:
         if self.type == ReleaseType.MOVIE_FILE:
             return self.path
         elif self.type == ReleaseType.MOVIE_FOLDER or self.type == ReleaseType.TV_SINGLE:
-            return utils.get_movies(self.path)[0]
+            movies = utils.get_movies(self.path)
+            if not movies:
+                raise ValueError(f"Nessun file video supportato trovato in {self.path}")
+            return movies[0]
         elif self.type == ReleaseType.TV_MULTI:
             # self.path should contain a directory with multiple seasons
             # return the first episode of the first season
-            return utils.get_movies(utils.get_folders(self.path)[0])[0]
+            folders = [folder for folder in utils.get_folders(self.path) if utils.get_movies(folder)]
+            if not folders:
+                raise ValueError(f"Nessuna stagione con episodi trovata in {self.path}")
+
+            season_folders = [
+                folder for folder in folders if re.search(r"(season|stagione|^s\d+)", Path(folder).name, re.I)
+            ]
+            return utils.get_movies((season_folders or folders)[0])[0]
         else:
             raise ValueError(f"Invalid release type: {self.type}")
 
     def remove_temporary_files(self):
         for root, dirs, files in os.walk(self.path):
             for file in files:
-                if file.startswith("._") or file.startswith(".DS_Store") or file.endswith(".tmp"):
+                if file.startswith("._") or file == ".DS_Store" or file.endswith(".tmp"):
                     os.remove(os.path.join(root, file))
 
+    def _rename_release(self, new_name: str, ext: str) -> None:
+        if self.type == ReleaseType.MOVIE_FILE:
+            source = self.path
+            target = os.path.join(Path(self.path).parent, f"{new_name}{ext}")
+        elif self.type == ReleaseType.MOVIE_FOLDER:
+            source = self.path
+            target = os.path.join(Path(self.path).parent, new_name)
+        else:
+            print("Rinomina automatica non supportata per le serie TV, salto.")
+            return
+
+        if os.path.abspath(source) == os.path.abspath(target):
+            return
+
+        if os.path.exists(target):
+            raise ValueError(f"Impossibile rinominare: esiste già {target}")
+
+        os.rename(source, target)
+        self.path = target
+        print(f"Rinominato in: {target}")
+
     def make_release(self):
-        if self.folder_release:
+        if self.folder_release and not self.dry_run:
             self.remove_temporary_files()
 
         if os.path.isdir(self.path):
             name = Path(self.path).name
-        elif os.path.isfile(self.path):
+            ext = ""
+        else:
             name = Path(self.path).stem
             ext = Path(self.path).suffix
 
@@ -101,32 +144,41 @@ class MakeRelease:
         if self.id and metadata.is_tmdb_id(self.id):
             movie_id = self.id
         else:
-            movie_id = metadata.search(title, year, self.type_id)
+            movie_id = metadata.search(title, year, self.type_id, auto_mode=self.auto_mode)
 
         data = metadata.get(movie_id, self.type_id)
+        if not data.get("title"):
+            raise ValueError(f"Titolo non disponibile nei metadati TMDB per {movie_id}")
 
         new_name = tag.parse(file, data["title"], data["year"], self.crew)
-        new_name = re.sub(r'[\\/*?:"<>|]', "", new_name)
+        new_name = re.sub(r'[\\/*?:"<>|]', "", new_name).strip()
 
-        # Only rename the file if it is a movie file
-        if self.rename and (self.type == ReleaseType.MOVIE_FILE or self.type == ReleaseType.MOVIE_FOLDER):
-            os.rename(
-                src=file,
-                dst=os.path.join(Path(self.path).parent, f"{new_name}{ext}" if ext else new_name),
-            )
-            name = new_name
+        if self.dry_run:
+            print("\nDRY RUN - nessun file scritto.")
+            print("Nome proposto:", new_name)
+            return new_name
 
-            # In the movie_file case, we've just renamed the file to analyze, update it
-            if self.type == ReleaseType.MOVIE_FILE:
-                self.path = os.path.join(Path(self.path).parent, f"{new_name}{ext}")
-                file = self.get_file()
+        if self.rename:
+            self._rename_release(new_name, ext)
+            if os.path.isdir(self.path):
+                name = Path(self.path).name
+            else:
+                name = Path(self.path).stem
+            file = self.get_file()
+
+        if not constants.templates:
+            raise ValueError(f"Nessun template trovato nella cartella di configurazione: {constants.config}")
 
         outputdir = os.path.join(Path(self.path).parent, f"{name}_files")
         if os.path.exists(outputdir):
-            print("ERRORE: Esiste già una cartella chiamata", outputdir)
-            exit(1)
+            if self.force:
+                print(f"Cartella {outputdir} esistente, --force: la rimuovo")
+                shutil.rmtree(outputdir)
+                os.makedirs(outputdir)
+            else:
+                print(f"Cartella {outputdir} esistente: riprendo il lavoro già fatto")
         else:
-            os.mkdir(outputdir)
+            os.makedirs(outputdir)
 
         report = ""
         report_avinaptic = ""
@@ -182,23 +234,15 @@ class MakeRelease:
                 bitrate.analyze()
                 bitrate.plot(outputdir)
 
-        bitrate_img = {}
+        upload_func = _upload_function()
+        print(f"\n6. Caricamento delle immagini ({upload_func.__name__})...")
+        uploaded_imgs = images.upload_with_cache(screenshots, upload_func, outputdir)
 
-        if utils.get_api_key("imgbly"):
-            print("\n6. Caricamento delle immagini su ImgBly...")
-            uploaded_imgs = [images.upload_to_imgbly(img) for img in screenshots]
-            if not skip_chart:
-                bitrate_img = images.upload_to_imgbly(os.path.join(outputdir, "bitrate.png"))
-        elif utils.get_api_key("imgbb") != "":
-            print("\n6. Caricamento delle immagini su ImgBB...")
-            uploaded_imgs = [images.upload_to_imgbb(img) for img in screenshots]
-            if not skip_chart:
-                bitrate_img = images.upload_to_imgbb(os.path.join(outputdir, "bitrate.png"))
-        else:
-            print("\n6. Caricamento delle immagini su Imgur...")
-            uploaded_imgs = [images.upload_to_imgur(img) for img in screenshots]
-            if not skip_chart:
-                bitrate_img = images.upload_to_imgur(os.path.join(outputdir, "bitrate.png"))
+        bitrate_img = {}
+        if not skip_chart:
+            bitrate_img = images.upload_one_with_cache(
+                os.path.join(outputdir, "bitrate.png"), upload_func, outputdir
+            )
 
         ep_count = 0
         tree = ""
@@ -229,4 +273,12 @@ class MakeRelease:
             print("\nIl file è stato rinominato con successo.")
 
         print("\nTITOLO\n->", new_name + "\n")
-        return
+        return new_name
+
+
+def _upload_function():
+    if utils.get_api_key("imgbly"):
+        return images.upload_to_imgbly
+    if utils.get_api_key("imgbb"):
+        return images.upload_to_imgbb
+    return images.upload_to_imgur
